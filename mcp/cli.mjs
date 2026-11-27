@@ -14,7 +14,9 @@ if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)
 }
 if (process.env.AUTOMATION_SCRIPT_MCP_TOKEN) options.token = process.env.AUTOMATION_SCRIPT_MCP_TOKEN;
 const service = await startServer(options);
-console.error(`Authorize the extension using this private URL:\n${service.connectUrl}`);
+// A managed deployment provisions the extension itself and must not log the token.
+if (process.env.AUTOMATION_SCRIPT_MCP_QUIET !== '1') console.error(`Authorize the extension using this private URL:\n${service.connectUrl}`);
+else console.error(`Automation Script MCP listening on 127.0.0.1:${options.port}`);
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
   await service.close();
   process.exit(0);

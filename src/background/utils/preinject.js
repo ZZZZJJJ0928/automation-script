@@ -21,7 +21,8 @@ import {
 import { getFrameDocId, getFrameDocIdAsObj } from './tabs';
 import { addValueOpener, clearValueOpener, reifyValueOpener } from './values';
 import { recordScripts, markRun, startLoad, isActive } from './mcp-observe';
-import { hasGrant } from './mcp-grants';
+import { grantTab, hasGrant } from './mcp-grants';
+import { isManagedOrigin } from './mcp-managed';
 import { startDocument } from './mcp-execution';
 
 addOwnCommands({
@@ -34,8 +35,10 @@ addPublicCommands({
     const { tab, [kFrameId]: frameId, [kTop]: isTop } = src;
     const frameDoc = getFrameDocId(isTop, src[kDocumentId], frameId);
     const tabId = tab.id;
-    const mcp = isActive() && hasGrant(tabId) && startDocument(tabId, frameId);
     if (!url) url = src.url || tab.url;
+    // A managed origin is granted before the channel is created for this document.
+    if (isTop && isActive() && !hasGrant(tabId) && isManagedOrigin(url)) grantTab(tabId);
+    const mcp = isActive() && hasGrant(tabId) && startDocument(tabId, frameId);
     clearFrameData(tabId, frameDoc);
     let skip = skippedTabs[tabId];
     if (skip > 0) { // first time loading the tab after skipScripts was invoked

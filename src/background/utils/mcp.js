@@ -8,6 +8,7 @@ import {
 } from './db';
 import { addOwnCommands, addPublicCommands } from './init';
 import { grantTab, hasGrant, listGrants, revokeTab } from './mcp-grants';
+import { ensureManagedTabs, getManaged, grantManagedTabs, loadManaged } from './mcp-managed';
 import {
   addReport, beginCall, clearExecution, dropExecutionTab, failCall, getHandlers, getResults,
   assertDocument, registerHandlers, restoreDocument, settleCall, unregisterHandlers,
@@ -192,9 +193,17 @@ function connect({ port, token }) {
       clearExecution();
     clearFiles();
     }
+    if (s === 'open' && getManaged()) {
+      grantManagedTabs(hasGrant, grantTab).then(ensureManagedTabs).catch(() => {});
+    }
   });
   client.connect();
 }
+
+// An operator-installed build connects without approval; see mcp-managed.js.
+loadManaged().then(value => {
+  if (value && !client) connect({ port: value.port, token: value.token });
+});
 
 function getAliveScript(id) {
   const script = getScriptById(id);
