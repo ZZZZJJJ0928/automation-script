@@ -27,3 +27,10 @@ Finally merge `release` back to `master`.
 $ git checkout master
 $ git merge release
 ```
+
+## SparkClaw managed builds
+
+Every build installed into a product browser needs a new manifest version: bump `beta` in
+`package.json`. Chrome keeps running the cached service worker of an unpacked extension whose
+version did not change, so a rebuilt `sw.js` under the same version is never loaded.
+SparkClaw's `scripts/mail_mcp.py install-system` refuses such an artifact.
