@@ -194,16 +194,44 @@ function connect({ port, token }) {
     clearFiles();
     }
     if (s === 'open' && getManaged()) {
+      ensureManagedAlarm();
       grantManagedTabs(hasGrant, grantTab).then(ensureManagedTabs).catch(() => {});
     }
   });
   client.connect();
 }
 
-// An operator-installed build connects without approval; see mcp-managed.js.
+// An operator-installed build connects without approval and keeps its mail
+// tabs granted and open; see mcp-managed.js.
+const MANAGED_ALARM = 'sparkclawManagedTabs';
+let managedTimer;
+// An install or update clears every alarm (on-installed.js), so the alarm is
+// created again whenever the connection opens.
+function ensureManagedAlarm() {
+  if (globalThis.chrome?.alarms) {
+    chrome.alarms.get(MANAGED_ALARM).then(alarm => {
+      if (!alarm) chrome.alarms.create(MANAGED_ALARM, { periodInMinutes: 1 });
+    }).catch(() => {});
+  } else if (!managedTimer) {
+    managedTimer = setInterval(repairManaged, 60e3);
+  }
+}
+function repairManaged() {
+  return loadManaged().then(value => {
+    if (value && status === 'open') return grantManagedTabs(hasGrant, grantTab).then(ensureManagedTabs);
+  }).catch(() => {});
+}
 loadManaged().then(value => {
-  if (value && !client) connect({ port: value.port, token: value.token });
+  if (!value) return;
+  if (!client) connect({ port: value.port, token: value.token });
+  ensureManagedAlarm();
 });
+// Registered synchronously so an alarm can wake the worker into a listener.
+globalThis.chrome?.alarms?.onAlarm.addListener(({ name }) => {
+  if (name === MANAGED_ALARM) repairManaged();
+});
+tabsOnRemoved.addListener(() => setTimeout(repairManaged, 3000));
+browser.tabs.onReplaced?.addListener(() => setTimeout(repairManaged, 1000));
 
 function getAliveScript(id) {
   const script = getScriptById(id);

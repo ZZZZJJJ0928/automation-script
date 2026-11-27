@@ -68,7 +68,9 @@ export async function grantManagedTabs(hasGrant, grantTab) {
   for (const tab of tabs) {
     if (tab.id == null || !isManagedOrigin(tab.url || '') || hasGrant(tab.id)) continue;
     grantTab(tab.id);
-    browser.tabs.reload(tab.id).catch(() => {});
+    // A loading document is granted when it asks for its injection; a
+    // complete one predates the grant and needs a reload for its channel.
+    if (tab.status === 'complete') browser.tabs.reload(tab.id).catch(() => {});
   }
 }
 
