@@ -30,7 +30,8 @@ $ git merge release
 
 ## SparkClaw managed builds
 
-Every build installed into a product browser needs a new manifest version: bump `beta` in
-`package.json`. Chrome keeps running the cached service worker of an unpacked extension whose
-version did not change, so a rebuilt `sw.js` under the same version is never loaded.
-SparkClaw's `scripts/mail_mcp.py install-system` refuses such an artifact.
+Chrome keeps the registered service worker script of an unpacked extension, even across manifest
+version changes, so a rebuilt `sw.js` is never loaded under the same name. SparkClaw's
+`scripts/build-automation-script-artifacts.sh` renames it to `sw-<commit>.js` in the artifact,
+and `scripts/mail_mcp.py install-system` refuses changed worker code under the installed name.
+Bump `beta` in `package.json` as well, so the installed version tells builds apart.
