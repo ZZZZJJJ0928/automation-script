@@ -48,6 +48,19 @@ export function loadManaged() {
 
 export const getManaged = () => managed;
 
+export const MANAGED_ALARM = 'sparkclawManagedTabs';
+
+/**
+ * Creates the one-minute repair alarm of a managed build. An install or update
+ * clears every alarm (on-installed.js), which calls this again afterwards.
+ */
+export function ensureManagedAlarm() {
+  if (!managed || !globalThis.chrome?.alarms) return;
+  chrome.alarms.get(MANAGED_ALARM).then(alarm => {
+    if (!alarm) chrome.alarms.create(MANAGED_ALARM, { periodInMinutes: 1 });
+  }).catch(() => {});
+}
+
 /** For tests: forget the cached file. */
 export function resetManaged() {
   managed = null;
