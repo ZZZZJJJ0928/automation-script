@@ -98,3 +98,55 @@ export async function ensureManagedTabs() {
     await browser.tabs.create({ url, active: false }).catch(() => {});
   }
 }
+
+/** How long after a managed document completes its injector must have reached us */
+const INJECTION_GRACE = 5e3;
+/** At most one replacement per origin in this period, so a broken site can't loop */
+const REPLACE_INTERVAL = 10 * 60e3;
+/** tabId -> documentId of the last top document whose injector asked for scripts */
+const injectedDocs = new Map();
+/** origin -> time of the last replacement */
+const replacedAt = new Map();
+
+/** Called by GetInjected for a top document. */
+export function noteManagedInjection(tabId, documentId) {
+  if (managed && documentId) injectedDocs.set(tabId, documentId);
+}
+
+export function forgetManagedTab(tabId) {
+  injectedDocs.delete(tabId);
+}
+
+/**
+ * A managed tab can load a document in which no extension content script gets a
+ * working runtime (seen on a restored QQ Mail tab: reloads never recover it,
+ * a new tab does). Such a document is replaced by a new tab on the same URL.
+ */
+export async function checkManagedInjection(tabId, documentId, isOpen) {
+  if (!managed || !isOpen() || injectedDocs.get(tabId) === documentId) return false;
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  const url = tab?.url || '';
+  if (!tab || !isManagedOrigin(url)) return false;
+  const frame = await browser.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => null);
+  if (frame?.documentId !== documentId) return false; // navigated on
+  const origin = originOf(url);
+  if (Date.now() - (replacedAt.get(origin) || 0) < REPLACE_INTERVAL) return false;
+  replacedAt.set(origin, Date.now());
+  await browser.tabs.create({ url, active: false, windowId: tab.windowId, index: tab.index + 1 }).catch(() => {});
+  await browser.tabs.remove(tabId).catch(() => {});
+  return true;
+}
+
+/** Cross-document loads only: same-document navigations don't complete a new document. */
+export function watchManagedInjection(isOpen) {
+  browser.webNavigation?.onCompleted.addListener(({ tabId, frameId, documentId, url }) => {
+    if (frameId || !documentId || !isManagedOrigin(url || '')) return;
+    setTimeout(() => checkManagedInjection(tabId, documentId, isOpen).catch(() => {}), INJECTION_GRACE);
+  });
+}
+
+/** For tests */
+export function resetManagedInjection() {
+  injectedDocs.clear();
+  replacedAt.clear();
+}

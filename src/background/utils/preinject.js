@@ -22,7 +22,7 @@ import { getFrameDocId, getFrameDocIdAsObj } from './tabs';
 import { addValueOpener, clearValueOpener, reifyValueOpener } from './values';
 import { recordScripts, markRun, startLoad, isActive } from './mcp-observe';
 import { grantTab, hasGrant } from './mcp-grants';
-import { isManagedOrigin } from './mcp-managed';
+import { isManagedOrigin, noteManagedInjection } from './mcp-managed';
 import { startDocument } from './mcp-execution';
 
 addOwnCommands({
@@ -38,6 +38,7 @@ addPublicCommands({
     if (!url) url = src.url || tab.url;
     // A managed origin is granted before the channel is created for this document.
     if (isTop && isActive() && !hasGrant(tabId) && isManagedOrigin(url)) grantTab(tabId);
+    if (isTop) noteManagedInjection(tabId, src[kDocumentId]);
     const mcp = isActive() && hasGrant(tabId) && startDocument(tabId, frameId);
     clearFrameData(tabId, frameDoc);
     let skip = skippedTabs[tabId];

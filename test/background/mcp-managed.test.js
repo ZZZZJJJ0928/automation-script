@@ -1,6 +1,7 @@
 import browser from '@/common/browser';
 import {
-  ensureManagedTabs, grantManagedTabs, isManagedOrigin, loadManaged, resetManaged,
+  checkManagedInjection, ensureManagedTabs, grantManagedTabs, isManagedOrigin, loadManaged,
+  noteManagedInjection, resetManaged, resetManagedInjection,
 } from '@/background/utils/mcp-managed';
 
 const file = {
@@ -15,7 +16,11 @@ afterEach(() => {
   delete browser.tabs.query;
   delete browser.tabs.reload;
   delete browser.tabs.create;
+  delete browser.tabs.get;
+  delete browser.tabs.remove;
+  delete browser.webNavigation;
   resetManaged();
+  resetManagedInjection();
 });
 
 test('managed file grants only its https origins', async () => {
@@ -58,4 +63,23 @@ test('repair grants managed tabs, reloads only complete ones and reopens a missi
   browser.tabs.query = jest.fn(async () => tabs.slice(3));
   await ensureManagedTabs();
   expect(browser.tabs.create.mock.calls).toEqual([[{ url: 'https://mail.google.com/mail/u/0/#inbox', active: false }]]);
+});
+
+test('a managed document without an injector is replaced once', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => file }));
+  await loadManaged();
+  const tab = { id: 5, url: 'https://mail.google.com/mail/u/0/', windowId: 1, index: 2 };
+  browser.tabs.get = jest.fn(async () => tab);
+  browser.tabs.create = jest.fn(async () => ({}));
+  browser.tabs.remove = jest.fn(async () => {});
+  browser.webNavigation = { getFrame: jest.fn(async () => ({ documentId: 'doc-b' })) };
+  const open = () => true;
+  noteManagedInjection(5, 'doc-a');
+  expect(await checkManagedInjection(5, 'doc-a', open)).toBe(false); // injected
+  expect(await checkManagedInjection(5, 'doc-old', open)).toBe(false); // navigated on
+  expect(await checkManagedInjection(5, 'doc-b', () => false)).toBe(false); // not connected
+  expect(await checkManagedInjection(5, 'doc-b', open)).toBe(true);
+  expect(browser.tabs.create.mock.calls).toEqual([[{ url: tab.url, active: false, windowId: 1, index: 3 }]]);
+  expect(browser.tabs.remove.mock.calls).toEqual([[5]]);
+  expect(await checkManagedInjection(5, 'doc-b', open)).toBe(false); // rate limited
 });

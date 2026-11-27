@@ -9,7 +9,8 @@ import {
 import { addOwnCommands, addPublicCommands } from './init';
 import { grantTab, hasGrant, listGrants, revokeTab } from './mcp-grants';
 import {
-  ensureManagedAlarm, ensureManagedTabs, getManaged, grantManagedTabs, loadManaged, MANAGED_ALARM,
+  ensureManagedAlarm, ensureManagedTabs, forgetManagedTab, getManaged, grantManagedTabs, loadManaged, MANAGED_ALARM,
+  watchManagedInjection,
 } from './mcp-managed';
 import {
   addReport, beginCall, clearExecution, dropExecutionTab, failCall, getHandlers, getResults,
@@ -220,7 +221,11 @@ globalThis.chrome?.alarms?.onAlarm.addListener(({ name }) => {
   if (name === MANAGED_ALARM) repairManaged();
 });
 if (!globalThis.chrome?.alarms) setInterval(repairManaged, 60e3);
-tabsOnRemoved.addListener(() => setTimeout(repairManaged, 3000));
+tabsOnRemoved.addListener((tabId) => {
+  forgetManagedTab(tabId);
+  setTimeout(repairManaged, 3000);
+});
+watchManagedInjection(() => status === 'open');
 browser.tabs.onReplaced?.addListener(() => setTimeout(repairManaged, 1000));
 
 function getAliveScript(id) {
