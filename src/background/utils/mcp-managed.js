@@ -92,26 +92,29 @@ export async function grantManagedTabs(hasGrant, grantTab) {
  * other managed tab into a window of its own. A background tab's document is
  * hidden and runs no animation frames, so a mail client there neither renders
  * fully nor commits edits (seen on work2: QQ Mail reverted a reply subject);
- * the active tab of a normal window stays visible.
+ * the active tab of a normal window stays visible. The window is maximized:
+ * in a default-sized window Outlook collapses its folder pane, which carries
+ * the mailbox address the scripts verify.
  */
 export async function ensureManagedTabs() {
   if (!managed) return;
   const tabs = await browser.tabs.query({});
   const open = new Set(tabs.map(t => originOf(t.url || t.pendingUrl || '')));
+  const maximize = win => win?.id != null && browser.windows.update(win.id, { state: 'maximized' }).catch(() => {});
   for (const url of managed.tabs) {
     if (open.has(originOf(url))) continue;
     open.add(originOf(url));
-    await browser.windows.create({ url, focused: false, state: 'normal' }).catch(() => {});
+    await maximize(await browser.windows.create({ url, focused: false, state: 'normal' }).catch(() => null));
   }
   for (const tab of tabs) {
     if (tab.id == null || !isManagedOrigin(tab.url || tab.pendingUrl || '')) continue;
     const alone = tabs.every(other => other.windowId !== tab.windowId || other.id === tab.id);
     if (!alone) {
-      await browser.windows.create({ tabId: tab.id, focused: false, state: 'normal' }).catch(() => {});
+      await maximize(await browser.windows.create({ tabId: tab.id, focused: false, state: 'normal' }).catch(() => null));
       continue;
     }
     const win = await browser.windows.get(tab.windowId).catch(() => null);
-    if (win?.state === 'minimized') await browser.windows.update(tab.windowId, { state: 'normal' }).catch(() => {});
+    if (win && win.state !== 'maximized') await maximize(win);
   }
 }
 

@@ -56,7 +56,7 @@ test('repair grants managed tabs, reloads only complete ones and reopens a missi
   ];
   browser.tabs.query = jest.fn(async () => tabs);
   browser.tabs.reload = jest.fn(async () => {});
-  browser.windows.create = jest.fn(async () => ({}));
+  browser.windows.create = jest.fn(async options => ({ id: 100 + (options.tabId ?? 0) }));
   browser.windows.get = jest.fn(async id => ({ id, state: id === 9 ? 'minimized' : 'normal' }));
   browser.windows.update = jest.fn(async () => ({}));
   const granted = new Set([3]);
@@ -67,12 +67,14 @@ test('repair grants managed tabs, reloads only complete ones and reopens a missi
   for (const tab of tabs) tab.windowId = 7;
   await ensureManagedTabs();
   expect(browser.windows.create.mock.calls).toEqual([1, 2, 3].map(tabId => [{ tabId, focused: false, state: 'normal' }]));
-  // A managed tab alone in a minimized window is restored, not moved.
+  expect(browser.windows.update.mock.calls).toEqual([101, 102, 103].map(id => [id, { state: 'maximized' }]));
+  // A managed tab alone in a minimized window is maximized, not moved.
   browser.windows.create.mockClear();
+  browser.windows.update.mockClear();
   browser.tabs.query = jest.fn(async () => [{ ...tabs[0], windowId: 9 }]);
   await ensureManagedTabs();
   expect(browser.windows.create).not.toHaveBeenCalled();
-  expect(browser.windows.update.mock.calls).toEqual([[9, { state: 'normal' }]]);
+  expect(browser.windows.update.mock.calls).toEqual([[9, { state: 'maximized' }]]);
   // A managed URL without a tab gets a window.
   browser.tabs.query = jest.fn(async () => tabs.slice(3));
   await ensureManagedTabs();
