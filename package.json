@@ -137,6 +137,6 @@
     ],
     "testEnvironment": "./test/mock/env.js"
   },
-  "beta": 8,
+  "beta": 9,
   "private": true
 }

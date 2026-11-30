@@ -16,6 +16,9 @@ afterEach(() => {
   delete browser.tabs.query;
   delete browser.tabs.reload;
   delete browser.tabs.create;
+  delete browser.windows.create;
+  delete browser.windows.get;
+  delete browser.windows.update;
   delete browser.tabs.get;
   delete browser.tabs.remove;
   delete browser.webNavigation;
@@ -53,16 +56,27 @@ test('repair grants managed tabs, reloads only complete ones and reopens a missi
   ];
   browser.tabs.query = jest.fn(async () => tabs);
   browser.tabs.reload = jest.fn(async () => {});
-  browser.tabs.create = jest.fn(async () => {});
+  browser.windows.create = jest.fn(async () => ({}));
+  browser.windows.get = jest.fn(async id => ({ id, state: id === 9 ? 'minimized' : 'normal' }));
+  browser.windows.update = jest.fn(async () => ({}));
   const granted = new Set([3]);
   await grantManagedTabs(id => granted.has(id), id => granted.add(id));
   expect([...granted].sort()).toEqual([1, 2, 3]);
   expect(browser.tabs.reload.mock.calls).toEqual([[1]]);
+  // Tabs 1-4 share window 7: each managed tab moves into a window of its own.
+  for (const tab of tabs) tab.windowId = 7;
   await ensureManagedTabs();
-  expect(browser.tabs.create).not.toHaveBeenCalled();
+  expect(browser.windows.create.mock.calls).toEqual([1, 2, 3].map(tabId => [{ tabId, focused: false, state: 'normal' }]));
+  // A managed tab alone in a minimized window is restored, not moved.
+  browser.windows.create.mockClear();
+  browser.tabs.query = jest.fn(async () => [{ ...tabs[0], windowId: 9 }]);
+  await ensureManagedTabs();
+  expect(browser.windows.create).not.toHaveBeenCalled();
+  expect(browser.windows.update.mock.calls).toEqual([[9, { state: 'normal' }]]);
+  // A managed URL without a tab gets a window.
   browser.tabs.query = jest.fn(async () => tabs.slice(3));
   await ensureManagedTabs();
-  expect(browser.tabs.create.mock.calls).toEqual([[{ url: 'https://mail.google.com/mail/u/0/#inbox', active: false }]]);
+  expect(browser.windows.create.mock.calls).toEqual([[{ url: 'https://mail.google.com/mail/u/0/#inbox', focused: false, state: 'normal' }]]);
 });
 
 test('a managed document without an injector is replaced once', async () => {

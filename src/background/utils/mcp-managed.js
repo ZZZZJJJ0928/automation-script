@@ -87,15 +87,31 @@ export async function grantManagedTabs(hasGrant, grantTab) {
   }
 }
 
-/** Opens one background tab per managed URL whose origin has none. */
+/**
+ * Opens one window per managed URL whose origin has no tab, and moves every
+ * other managed tab into a window of its own. A background tab's document is
+ * hidden and runs no animation frames, so a mail client there neither renders
+ * fully nor commits edits (seen on work2: QQ Mail reverted a reply subject);
+ * the active tab of a normal window stays visible.
+ */
 export async function ensureManagedTabs() {
-  if (!managed?.tabs.length) return;
+  if (!managed) return;
   const tabs = await browser.tabs.query({});
   const open = new Set(tabs.map(t => originOf(t.url || t.pendingUrl || '')));
   for (const url of managed.tabs) {
     if (open.has(originOf(url))) continue;
     open.add(originOf(url));
-    await browser.tabs.create({ url, active: false }).catch(() => {});
+    await browser.windows.create({ url, focused: false, state: 'normal' }).catch(() => {});
+  }
+  for (const tab of tabs) {
+    if (tab.id == null || !isManagedOrigin(tab.url || tab.pendingUrl || '')) continue;
+    const alone = tabs.every(other => other.windowId !== tab.windowId || other.id === tab.id);
+    if (!alone) {
+      await browser.windows.create({ tabId: tab.id, focused: false, state: 'normal' }).catch(() => {});
+      continue;
+    }
+    const win = await browser.windows.get(tab.windowId).catch(() => null);
+    if (win?.state === 'minimized') await browser.windows.update(tab.windowId, { state: 'normal' }).catch(() => {});
   }
 }
 
