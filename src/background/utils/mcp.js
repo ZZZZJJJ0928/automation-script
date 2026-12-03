@@ -26,9 +26,11 @@ import storage, { S_CODE } from './storage';
 import { getTabUrl, injectableRe, tabsOnRemoved } from './tabs';
 import { testScriptDetailed } from './tester';
 
-/** Base of the connect URL: the server may print `/mcp_connect/` or the legacy `.html` */
-export const MCP_CONNECT_URL = 'https://violentmonkey.github.io/mcp_connect';
 const HOST = '127.0.0.1';
+/** The local MCP server prints `http://127.0.0.1:<port>${MCP_CONNECT_PATH}?token=…`; see mcp/server.mjs */
+const MCP_CONNECT_PATH = '/automation-script-connect';
+/** Match pattern for the connect URL; a pattern without a port matches every port */
+export const MCP_CONNECT_URL = `http://${HOST}${MCP_CONNECT_PATH}*`;
 
 /** @type {{ port: number, token: string } | null} */
 let pending = null;
@@ -164,9 +166,10 @@ addPublicCommands({
 
 /** Called when the user navigates to the connect URL. */
 export function requestMcpConnection(url) {
-  const params = new URL(url).searchParams;
-  const port = +params.get('port');
-  const token = params.get('token');
+  url = new URL(url);
+  if (url.protocol !== 'http:' || url.hostname !== HOST || url.pathname !== MCP_CONNECT_PATH) return false;
+  const port = +url.port;
+  const token = url.searchParams.get('token');
   if (!(port > 0 && port < 65536) || !token) return false;
   pending = { port, token };
   return true;

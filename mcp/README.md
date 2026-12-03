@@ -9,11 +9,23 @@ npm ci --prefix mcp
 node mcp/cli.mjs --port 5678
 ```
 
-默认使用 stdio，可将 `node` 和本仓库 `mcp/cli.mjs` 的绝对路径配置到 MCP 客户端。终端输出的授权链接含有连接令牌，应只在自己的浏览器中打开。在扩展设置中批准连接、授权目标标签页，再刷新该标签页。安装或修改脚本后也需要重新加载脚本所在页面。
+默认使用 stdio，可将 `node` 和本仓库 `mcp/cli.mjs` 的绝对路径配置到 MCP 客户端。连接扩展的步骤见下文「授权连接」。安装或修改脚本后需要重新加载脚本所在页面。
 
 `--http` 改为 HTTP 模式，端点为 `http://127.0.0.1:5678/mcp`，客户端需携带 `Authorization: Bearer <token>`。可以通过 `AUTOMATION_SCRIPT_MCP_TOKEN` 环境变量指定令牌，否则随机生成。`--readonly` 禁止脚本调用，允许读取已上报结果和文件信息。服务只监听本机。
 
 如果已有本地服务使用 `startServer`，将导入改为本仓库 `mcp/server.mjs` 的路径即可，原有 `port`、`token`、`transport`、`readonly`、`callTimeoutMs` 等参数与上游一致。不要同时占用同一端口。
+
+## 授权连接
+
+扩展须从本项目构建的 `dist-mv3` 目录加载，并在 Chrome 扩展详情中开启「允许运行用户脚本」。不要同时启用原版暴力猴（Violentmonkey）或其他同类扩展。
+
+1. 启动服务后，终端输出授权链接，`vm_status` 的 `connectUrl` 返回同一链接，格式为 `http://127.0.0.1:<端口>/automation-script-connect?token=<令牌>`。链接含有连接令牌，只在自己的浏览器中打开，不要发给他人。
+2. 在装有扩展的 Chrome 中打开链接。扩展读取端口和令牌，转到扩展设置的 MCP 授权页。Chrome MV3 扩展无法阻止这次页面请求，可能先短暂显示本机服务的说明页，再跳转到授权页。
+3. 在授权页批准连接，授权目标标签页，再刷新该标签页。
+
+如果停留在「Automation Script 授权连接」说明页，说明没有扩展接管链接，按页面提示检查扩展是否启用以及版本是否一致。令牌只发送到本机服务，不经过外部网站。
+
+服务每次启动都会生成新令牌，除非通过 `AUTOMATION_SCRIPT_MCP_TOKEN` 固定。重启服务、重新加载扩展或断开连接后，需要重新打开授权链接并批准。扩展与服务须来自同一版本的本项目：更新任一方后，重新加载扩展并重启服务。旧版扩展只识别 `violentmonkey.github.io/mcp_connect` 链接，与新版服务不兼容。
 
 ## 注册具名入口
 

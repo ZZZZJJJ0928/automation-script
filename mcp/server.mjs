@@ -1,3 +1,5 @@
+import { Server as HttpServer } from 'node:http';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { startServer as startUpstreamServer } from '@violentmonkey/mcp';
 import { tools, toolNames } from '@violentmonkey/mcp-protocol/schemas';
 import { z } from 'zod';
@@ -49,4 +51,91 @@ for (const [name, definition] of Object.entries(fileTools)) {
   if (!toolNames.includes(name)) toolNames.push(name);
 }
 
-export { startUpstreamServer as startServer };
+// Upstream 0.2.0 hard-codes https://violentmonkey.github.io/mcp_connect.html as the connect URL,
+// so a real Violentmonkey could claim the token. The extension intercepts this loopback URL instead;
+// keep CONNECT_PATH in step with MCP_CONNECT_PATH in src/background/utils/mcp.js.
+export const CONNECT_PATH = '/automation-script-connect';
+
+export function connectUrl(port, token) {
+  const url = new URL(CONNECT_PATH, `http://127.0.0.1:${port}`);
+  url.searchParams.set('token', token);
+  return url.href;
+}
+
+function ownConnectUrl(upstreamUrl) {
+  const { searchParams } = new URL(upstreamUrl);
+  return connectUrl(searchParams.get('port'), searchParams.get('token'));
+}
+
+// vm_status is registered inside upstream's private server factory; rewrite its result where it is registered.
+const registerTool = McpServer.prototype.registerTool;
+McpServer.prototype.registerTool = function (name, config, handler) {
+  if (name !== 'vm_status') return registerTool.call(this, name, config, handler);
+  return registerTool.call(this, name, {
+    ...config,
+    title: 'Automation Script status',
+    description: 'Check whether Automation Script is connected. If not, returns a private URL the user must open in Chrome to authorize the connection.',
+  }, async (...args) => {
+    const result = await handler(...args);
+    const structuredContent = { ...result.structuredContent, connectUrl: ownConnectUrl(result.structuredContent.connectUrl) };
+    return { ...result, structuredContent, content: [{ type: 'text', text: JSON.stringify(structuredContent, null, 2) }] };
+  });
+};
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const CONNECT_PAGE = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automation Script 授权连接</title>
+<style>
+body { font: 16px/1.6 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
+code { background: #f2f2f2; padding: 0 .3em; border-radius: 3px; }
+@media (prefers-color-scheme: dark) { body { background: #1b1b1b; color: #ddd; } code { background: #333; } }
+</style>
+</head>
+<body>
+<h1>Automation Script 授权连接</h1>
+<p>正常情况下，Automation Script 扩展会接管这个链接，并立即转到扩展的授权页。如果你只是一闪而过地看到本页，无需处理。</p>
+<p>如果停留在本页，说明浏览器中没有扩展接管这个链接。请检查：</p>
+<ol>
+<li>在 <code>chrome://extensions</code> 中启用了本项目 <code>dist-mv3</code> 目录加载的 Automation Script，并已开启「允许运行用户脚本」。</li>
+<li>扩展与 MCP 服务来自同一版本的本项目。更新任一方后，重新加载扩展并重启 MCP 服务。</li>
+<li>不要同时启用原版暴力猴（Violentmonkey）或其他同类扩展。</li>
+</ol>
+<p>处理后，重新打开 MCP 服务输出的授权链接。链接含有连接令牌，只在自己的浏览器中打开，不要发给他人。</p>
+</body>
+</html>
+`;
+
+function hostname(header = '') {
+  return /^(\[[^\]]+\]|[^:]+)(?::\d+)?$/.exec(header)?.[1]?.toLowerCase();
+}
+
+// Upstream exposes neither its HTTP server nor its routes. Answer the connect path before them so a browser
+// whose extension did not intercept the link gets guidance instead of "Not Found". The page never echoes the token.
+const emit = HttpServer.prototype.emit;
+HttpServer.prototype.emit = function (event, req, res) {
+  if (event !== 'request' || new URL(req.url, 'http://127.0.0.1').pathname !== CONNECT_PATH) {
+    return emit.apply(this, arguments);
+  }
+  const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' };
+  if (!LOOPBACK_HOSTS.has(hostname(req.headers.host))) {
+    res.writeHead(403, { ...headers, 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden host');
+  } else if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { ...headers, Allow: 'GET, HEAD' }).end();
+  } else {
+    res.writeHead(200, {
+      ...headers, 'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+    }).end(req.method === 'HEAD' ? undefined : CONNECT_PAGE);
+  }
+  return true;
+};
+
+export async function startServer(options) {
+  const service = await startUpstreamServer(options);
+  service.connectUrl = ownConnectUrl(service.connectUrl);
+  return service;
+}

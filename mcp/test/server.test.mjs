@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -61,6 +62,22 @@ test('MCP discovery and real HTTP/WebSocket transport preserve calls, reports an
   }));
   const listing = await client.listTools();
   for (const name of extensionTools) assert.ok(listing.tools.some(tool => tool.name === name));
+  const ownUrl = `http://127.0.0.1:${port}/automation-script-connect?token=${token}`;
+  assert.equal(service.connectUrl, ownUrl);
+  const status = await client.callTool({ name: 'vm_status', arguments: {} });
+  assert.equal(status.structuredContent.connectUrl, ownUrl);
+  assert.equal(JSON.parse(status.content[0].text).connectUrl, ownUrl);
+  const page = await fetch(ownUrl);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-type'), /^text\/html/);
+  const html = await page.text();
+  assert.match(html, /Automation Script 授权连接/);
+  assert.ok(!html.includes(token));
+  const rebound = await new Promise((resolve, reject) => {
+    request(ownUrl, { headers: { Host: 'attacker.example' } }, res => resolve(res.statusCode)).on('error', reject).end();
+  });
+  assert.equal(rebound, 403);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/health`)).status, 200);
   const handlers = await client.callTool({ name: 'script_handlers', arguments: { tabId: 7 } });
   assert.deepEqual(handlers.structuredContent, { scripts });
   const response = await client.callTool({ name: 'script_call', arguments: {

@@ -54,7 +54,7 @@ beforeEach(() => {
     commands.McpReturn({ id, callId: args.callId, token: t, json: JSON.stringify(args.params) }, sender);
     return true;
   });
-  requestMcpConnection('https://example.com/?port=5678&token=test');
+  requestMcpConnection('http://127.0.0.1:5678/automation-script-connect?token=test');
   commands.McpApprove();
   commands.McpGrantTab(7);
   mcp = startDocument(7, 0);
@@ -62,6 +62,17 @@ beforeEach(() => {
   commands.McpRegister({ id: 1, token, handlers: [sum] }, sender);
 });
 afterEach(() => commands.McpDisconnect());
+
+test('only the loopback Automation Script connect URL starts an authorization', () => {
+  for (const url of [
+    'https://violentmonkey.github.io/mcp_connect.html?port=5678&token=test',
+    'http://127.0.0.1:5678/other?token=test',
+    'http://localhost:5678/automation-script-connect?token=test',
+    'http://127.0.0.1:5678/automation-script-connect',
+    'http://127.0.0.1/automation-script-connect?token=test',
+  ]) expect(requestMcpConnection(url)).toBe(false);
+  expect(requestMcpConnection('http://127.0.0.1:5678/automation-script-connect?token=test')).toBe(true);
+});
 
 test('tool call dispatches to the named handler and returns the matching structured result', async () => {
   const { result } = await call({ params: { rows: [0, false] } });
