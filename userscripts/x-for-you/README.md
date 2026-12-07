@@ -1,0 +1,25 @@
+# 通过 MCP 读取 X 推荐推文
+
+在 Chrome 的 Automation Script 中安装或更新同目录的 `x-for-you.user.js`。打开已登录的 [X 主页](https://x.com/home)，选中「为你推荐」。将项目的 MCP 服务连接到扩展，在扩展的 MCP 设置中授权该标签页，然后刷新 X 页面。首次配置可参考[项目 MCP 说明](../../mcp/README.md)。
+
+1. 调用 `tabs_list`，找到 X 主页的 `tabId`。
+2. 调用 `script_handlers({"tabId":7})`，找到包含 `getForYouTweets` 的条目，取其 `scriptId`。示例中的两个 ID 均需替换为实际值。
+3. 将下面的参数传给 `script_call`。
+
+```json
+{
+  "tabId": 7,
+  "scriptId": 13,
+  "handler": "getForYouTweets",
+  "params": { "limit": 5 },
+  "timeoutMs": 25000
+}
+```
+
+`result.status` 为 `completed` 时，从 `result.value.posts` 读取推文数组。每条包含字符串 ID（`id`）、显示名（`author`）、账号（`handle`）、发布时间（`publishedAt`）、时间线上显示的正文（`text`）和原文链接（`url`），以及头像（`avatar`）、图片或视频封面（`media`，最多 4 张）、转帖说明（`context`）和 X 显示的回复、转帖、喜欢、浏览数（`replies`、`reposts`、`likes`、`views`，无则为空字符串）。失败时从 `result.error` 读取原因。
+
+`limit` 默认为 20，支持 1 至 100 的整数。标签页不在首页「为你推荐」时，脚本会先切换过去（不刷新页面）；`fresh` 为 `true` 时先点「首页」回到顶部加载最新推文。脚本会从当前浏览位置逐屏读取，按推文 ID 去重。MCP 采集最多等待约 20 秒。可读取的条数或单次响应大小受限时，返回已取得的完整推文，`count` 为实际条数，`partial` 为 `true`。
+
+## SparkClaw 与静思手机端
+
+SparkClaw Gateway 内嵌了本脚本的副本（`services/gateway/internal/xfeed/x-for-you.user.js`），通过邮件同一个 Automation Script MCP 服务按版本自动安装或更新，并以 `xfeed.list` 提供给静思手机端「今日」左侧的 X 推荐页。修改本脚本后请同步该副本并提高 `@version`。
