@@ -20,6 +20,16 @@
 
 `limit` 默认为 20，支持 1 至 100 的整数。标签页不在首页「为你推荐」时，脚本会先切换过去（不刷新页面）；`fresh` 为 `true` 时先点「首页」回到顶部加载最新推文。脚本会从当前浏览位置逐屏读取，按推文 ID 去重。MCP 采集最多等待约 20 秒。可读取的条数或单次响应大小受限时，返回已取得的完整推文，`count` 为实际条数，`partial` 为 `true`。
 
+## 按页读取推荐流与评论（2.0）
+
+脚本在 `document-start` 注入页面环境，监听 X 自己发出的 `HomeTimeline`（为你推荐）和 `TweetDetail`（推文详情与评论）请求，直接解析它们的 JSON，不读页面 DOM：
+
+- `xfeedTimeline` `{"fresh":true}` 回到「为你推荐」顶部并返回 X 重新加载的第一页；`{"fresh":false}` 滚到底，返回 X 加载的下一页。结果为 `{posts, hasMore, pages}`。
+- `xfeedReplies` `{"id":"推文ID","pages":已取得页数}` 在页面内打开推文（不刷新），向下滚动直到第 `pages+1` 页，返回之后的 `replies`（每条带 `threadId`、`depth`、`replyTo`、`moreInX`）、`focal`、累计 `pages` 和 `hasMore`。页面内导航不生效时会整页打开推文，这次调用随旧页面取消，重试即可。
+- `xfeedProbe` 列出最近拦截到的请求，用于核对。
+
+失败时 `error` 以 `x_code: 说明` 开头（如 `x_signed_out`、`x_rate_limited`、`x_not_visible`、`x_format`）。
+
 ## SparkClaw 与静思手机端
 
-SparkClaw Gateway 内嵌了本脚本的副本（`services/gateway/internal/xfeed/x-for-you.user.js`），通过邮件同一个 Automation Script MCP 服务按版本自动安装或更新，并以 `xfeed.list` 提供给静思手机端「今日」左侧的 X 推荐页。修改本脚本后请同步该副本并提高 `@version`。
+SparkClaw Gateway 内嵌了本脚本的副本（`services/gateway/internal/xfeed/x-for-you.user.js`），通过邮件同一个 Automation Script MCP 服务按版本自动安装或更新，并以 `xfeed.list`、`xfeed.replies` 提供给静思手机端「今日」左侧的 X 推荐页及其评论页。修改本脚本后请同步该副本并提高 `@version`。
