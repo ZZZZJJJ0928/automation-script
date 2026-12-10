@@ -1,6 +1,6 @@
 # 脚本调用与结果通道
 
-此服务端基于上游 `@violentmonkey/mcp` 0.2.0，保留其脚本管理工具和已合并的 `script_handlers`、`script_call`、`script_results`，并增加本分支的 `script_files`、`file_storage`。需要同时使用本分支构建的扩展和此服务端；原版上游服务端会过滤 `script_files` 和 `file_storage`。
+此服务端基于上游 `@violentmonkey/mcp` 0.2.0，保留其脚本管理工具和已合并的 `script_handlers`、`script_call`、`script_results`，并增加本分支的 `script_files`、`file_storage`、`tab_replace`。需要同时使用本分支构建的扩展和此服务端；原版上游服务端会过滤 `script_files` 和 `file_storage`。
 
 ## 启动
 
@@ -218,8 +218,12 @@ pnpm run build:mv3
 npm test --prefix mcp
 ```
 
-服务端适配固定版本的上游 0.2.0 schema 注册表，只追加 `script_files` 和 `file_storage`。测试通过真实 HTTP / WebSocket 连接验证工具发现、参数转发、结构化结果和只读模式。升级上游依赖时需要同步验证适配层。
+服务端适配固定版本的上游 0.2.0 schema 注册表，只追加 `script_files`、`file_storage` 和 `tab_replace`。测试通过真实 HTTP / WebSocket 连接验证工具发现、参数转发、结构化结果和只读模式。升级上游依赖时需要同步验证适配层。
 
+
+### 替换卡死的托管标签页
+
+`tab_replace({ "tabId": 7 })` 只用于托管构建（扩展目录内有 `sparkclaw-managed.json`）中托管来源的已授权标签页：在同一窗口新建标签页打开该来源配置的托管 URL，再关闭原标签页，返回 `{ tabId, url }`。新文档的注入器请求脚本时自动授权，处理器在页面加载后注册。页面主线程卡死时任何调用都不返回，刷新也会保留原渲染进程，只有新标签页能恢复。每个来源 10 分钟内最多替换一次，与“无注入器文档的替换”共用这个限制；非托管标签页或频率超限时拒绝（403）。`--readonly` 禁止此工具。
 
 ### 本地采集台自动跟随目录
 

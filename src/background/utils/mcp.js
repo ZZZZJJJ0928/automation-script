@@ -10,7 +10,7 @@ import { addOwnCommands, addPublicCommands } from './init';
 import { grantTab, hasGrant, listGrants, revokeTab } from './mcp-grants';
 import {
   ensureManagedAlarm, ensureManagedTabs, forgetManagedTab, getManaged, grantManagedTabs, loadManaged, MANAGED_ALARM,
-  watchManagedInjection,
+  replaceManagedTab, watchManagedInjection,
 } from './mcp-managed';
 import {
   addReport, beginCall, clearExecution, dropExecutionTab, failCall, getHandlers, getResults,
@@ -353,6 +353,15 @@ function registerTools(c) {
     const loadId = reserveLoad(tabId);
     await browser.tabs.reload(tabId);
     return { tabId, url: getTabUrl(tab), loadId };
+  });
+
+  c.handle('tab_replace', async ({ tabId }) => {
+    await getGrantedTab(tabId);
+    const { tab, error } = await replaceManagedTab(tabId);
+    if (error === 'unmanaged') throw new ToolCallError(ErrorCode.Denied, `Tab ${tabId} is not a managed tab`);
+    if (error === 'throttled') throw new ToolCallError(ErrorCode.Denied, `Tab ${tabId} was replaced too recently`);
+    // The new document is granted when its injector asks, as any managed tab.
+    return { tabId: tab.id, url: tab.pendingUrl || tab.url || '' };
   });
 
   c.handle('script_logs', ({ tabId, ...opts }) => {

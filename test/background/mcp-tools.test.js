@@ -213,3 +213,8 @@ test('restoration skips disabled/deleted handlers without blocking other scripts
   }, sender);
   expect((await tools.script_handlers({ tabId: 7 })).scripts.map(s => s.scriptId)).toEqual([1]);
 });
+
+test('tab_replace is refused for a tab outside the managed origins', async () => {
+  await expect(tools.tab_replace({ tabId: 7 })).rejects.toMatchObject({ code: 403 });
+  await expect(tools.tab_replace({ tabId: 8 })).rejects.toMatchObject({ code: 403 }); // not granted
+});

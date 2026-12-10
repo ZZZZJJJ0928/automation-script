@@ -156,6 +156,28 @@ export async function checkManagedInjection(tabId, documentId, isOpen) {
   return true;
 }
 
+/**
+ * Replaces a managed tab by a new tab on its origin's managed URL, as an agent
+ * asks for a document that no longer answers. A page whose main thread never
+ * yields keeps its renderer on a reload (seen on a QQ Mail tab: one renderer at
+ * 100 % CPU for a day, reloads never recovered it, a new tab did). Shares the
+ * per-origin limit with the injection repair above, so the two cannot loop.
+ * @returns {Promise<{tab?: chrome.tabs.Tab, error?: 'unmanaged'|'throttled'}>}
+ */
+export async function replaceManagedTab(tabId) {
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  const url = tab?.url || tab?.pendingUrl || '';
+  if (!tab || !isManagedOrigin(url)) return { error: 'unmanaged' };
+  const origin = originOf(url);
+  if (Date.now() - (replacedAt.get(origin) || 0) < REPLACE_INTERVAL) return { error: 'throttled' };
+  replacedAt.set(origin, Date.now());
+  // The configured URL, not the hung document's own state, opens the new one.
+  const target = managed.tabs.find(item => originOf(item) === origin) || url;
+  const created = await browser.tabs.create({ url: target, active: true, windowId: tab.windowId, index: tab.index + 1 });
+  await browser.tabs.remove(tabId).catch(() => {});
+  return { tab: created };
+}
+
 /** Cross-document loads only: same-document navigations don't complete a new document. */
 export function watchManagedInjection(isOpen) {
   browser.webNavigation?.onCompleted.addListener(({ tabId, frameId, documentId, url }) => {

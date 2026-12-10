@@ -46,7 +46,19 @@ export const fileTools = {
   },
 };
 
-for (const [name, definition] of Object.entries(fileTools)) {
+// A managed (operator-installed) build can replace a mail tab whose document no
+// longer answers; reloads keep a hung renderer. Refused for other tabs.
+export const tabTools = {
+  tab_replace: {
+    title: 'Replace managed tab',
+    description: 'Close a granted tab of a managed origin and open its origin\'s managed URL in a new tab, for a document that no longer answers (a reload keeps a hung renderer). At most once per origin in 10 minutes. Returns the new tabId; its scripts register once the new document loads. Refused for unmanaged tabs.',
+    input: z.object({ tabId }),
+    output: z.object({ tabId: z.number().int(), url: z.string() }),
+    annotations: { destructiveHint: true },
+  },
+};
+
+for (const [name, definition] of Object.entries({ ...fileTools, ...tabTools })) {
   tools[name] = definition;
   if (!toolNames.includes(name)) toolNames.push(name);
 }

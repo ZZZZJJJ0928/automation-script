@@ -1,7 +1,7 @@
 import browser from '@/common/browser';
 import {
   checkManagedInjection, ensureManagedTabs, grantManagedTabs, isManagedOrigin, loadManaged,
-  noteManagedInjection, resetManaged, resetManagedInjection,
+  noteManagedInjection, replaceManagedTab, resetManaged, resetManagedInjection,
 } from '@/background/utils/mcp-managed';
 
 const file = {
@@ -98,4 +98,19 @@ test('a managed document without an injector is replaced once', async () => {
   expect(browser.tabs.create.mock.calls).toEqual([[{ url: tab.url, active: false, windowId: 1, index: 3 }]]);
   expect(browser.tabs.remove.mock.calls).toEqual([[5]]);
   expect(await checkManagedInjection(5, 'doc-b', open)).toBe(false); // rate limited
+});
+
+test('a hung managed tab is replaced by its managed URL, once per interval', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => file }));
+  await loadManaged();
+  const tab = { id: 5, url: 'https://mail.google.com/mail/u/0/#search/x', windowId: 1, index: 0 };
+  browser.tabs.get = jest.fn(async id => (id === 5 ? tab : { id, url: 'https://other.example/', windowId: 2, index: 0 }));
+  browser.tabs.create = jest.fn(async opts => ({ id: 9, pendingUrl: opts.url }));
+  browser.tabs.remove = jest.fn(async () => {});
+  expect(await replaceManagedTab(6)).toEqual({ error: 'unmanaged' });
+  expect(await replaceManagedTab(5)).toEqual({ tab: { id: 9, pendingUrl: 'https://mail.google.com/mail/u/0/#inbox' } });
+  expect(browser.tabs.create.mock.calls).toEqual([[{ url: 'https://mail.google.com/mail/u/0/#inbox', active: true, windowId: 1, index: 1 }]]);
+  expect(browser.tabs.remove.mock.calls).toEqual([[5]]);
+  expect(await replaceManagedTab(5)).toEqual({ error: 'throttled' });
+  expect(browser.tabs.create).toHaveBeenCalledTimes(1);
 });

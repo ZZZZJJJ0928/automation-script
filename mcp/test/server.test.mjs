@@ -7,10 +7,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Session } from '@violentmonkey/mcp';
 import WebSocket from 'ws';
-import { fileTools, startServer } from '../server.mjs';
+import { fileTools, startServer, tabTools } from '../server.mjs';
 
 const executionTools = ['script_handlers', 'script_call', 'script_results'];
-const extensionTools = [...executionTools, ...Object.keys(fileTools)];
+const extensionTools = [...executionTools, ...Object.keys(fileTools), ...Object.keys(tabTools)];
 
 test('MCP discovery and real HTTP/WebSocket transport preserve calls, reports and files', async t => {
   const portProbe = createServer();
@@ -49,6 +49,7 @@ test('MCP discovery and real HTTP/WebSocket transport preserve calls, reports an
     if (msg.type !== 'call') return;
     received.push(msg);
     const data = msg.tool === 'file_storage' ? { directory: '邮件归档/2026', downloadDirectory: '/Downloads' }
+      : msg.tool === 'tab_replace' ? { tabId: 8, url: 'https://mail.example/' }
       : msg.tool === 'script_call' ? { result }
       : msg.tool === 'script_handlers' ? { scripts }
         : msg.tool === 'script_files' ? { files: [file] }
@@ -94,6 +95,9 @@ test('MCP discovery and real HTTP/WebSocket transport preserve calls, reports an
   assert.deepEqual(received.at(-1).params, { tabId: 7, fileId: 'file-1', limit: 50 });
   const config = await client.callTool({ name: 'file_storage', arguments: {} });
   assert.deepEqual(config.structuredContent, { directory: '邮件归档/2026', downloadDirectory: '/Downloads' });
+  const replaced = await client.callTool({ name: 'tab_replace', arguments: { tabId: 7 } });
+  assert.deepEqual(replaced.structuredContent, { tabId: 8, url: 'https://mail.example/' });
+  assert.deepEqual(received.at(-1).params, { tabId: 7 });
   for (const args of [{ handler: 'export', timeoutMs: 99999 }, {}]) {
     const invalid = await client.callTool({ name: 'script_call', arguments: { tabId: 7, scriptId: 1, ...args } });
     assert.equal(invalid.isError, true);
@@ -107,4 +111,5 @@ test('read-only mode denies script execution while permitting result and file re
   assert.equal(session.isAllowed('script_handlers'), true);
   assert.equal(session.isAllowed('script_files'), true);
   assert.equal(session.isAllowed('file_storage'), true);
+  assert.equal(session.isAllowed('tab_replace'), false);
 });
