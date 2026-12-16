@@ -16,6 +16,12 @@
     <p>
       <a :href="GUIDE_URL" target="_blank" rel="noopener noreferrer" v-text="i18n('labelMcpGuide')" />
     </p>
+    <div class="vm-mcp-auto flex flex-col">
+      <setting-check :name="kMcpAutoConnect" :label="i18n('labelMcpAutoConnect')" />
+      <p class="vm-mcp-hint" v-text="i18n('labelMcpAutoConnectHint')" />
+      <setting-check :name="kMcpAutoGrant" :label="i18n('labelMcpAutoGrant')" />
+      <p class="vm-mcp-hint" v-text="i18n('labelMcpAutoGrantHint')" />
+    </div>
     <VmFileStorage/>
     <div v-if="connected" class="vm-mcp-grant">
       <div class="vm-mcp-head">
@@ -80,6 +86,8 @@
 import { computed, onActivated, onDeactivated, nextTick, reactive, ref } from 'vue';
 import { i18n, sendCmdDirectly } from '@/common';
 import Icon from '@/common/ui/icon';
+import SettingCheck from '@/common/ui/setting-check';
+import { kMcpAutoConnect, kMcpAutoGrant } from '@/common/options-defaults';
 import VmFileStorage from './vm-file-storage';
 
 const GUIDE_URL = 'https://violentmonkey.github.io/guide/ai-agent-access/';
@@ -161,6 +169,14 @@ onDeactivated(() => clearInterval(timer));
   &[data-status=closed] {
     background: #f002;
   }
+}
+.vm-mcp-auto {
+  margin: .5em 0;
+}
+.vm-mcp-hint {
+  margin: 0 0 .3em 1.5em;
+  font-size: .85em;
+  color: var(--fill-9);
 }
 .vm-mcp h4 {
   font-size: .9rem;

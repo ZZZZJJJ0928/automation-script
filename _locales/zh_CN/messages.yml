@@ -609,6 +609,18 @@ labelMcp:
 labelMcpAll:
   description: Checkbox that grants or revokes every listed tab at once.
   message: ''
+labelMcpAutoConnect:
+  description: Checkbox in the MCP settings to connect to a local MCP server without asking and reconnect on startup.
+  message: 自动连接，无需批准
+labelMcpAutoConnectHint:
+  description: Explains the auto-connect checkbox in the MCP settings.
+  message: 打开授权链接后直接连接，并记住该服务；浏览器或扩展重启后自动重连。点击「断开」会忘记该服务。
+labelMcpAutoGrant:
+  description: Checkbox in the MCP settings that lets a connected AI agent act on every web page tab.
+  message: 自动授权所有标签页
+labelMcpAutoGrantHint:
+  description: Explains the auto-grant checkbox in the MCP settings.
+  message: 连接期间，agent 可以操作所有已打开的网页。开启前已打开的页面需要刷新一次（agent 可调用 tab_reload）后才能调用脚本入口。
 labelMcpCapturing:
   description: Tooltip of the icon shown for a granted tab whose logs are being captured.
   message: ''

@@ -1,7 +1,9 @@
 import { getActiveTab, sendTabCmd } from '@/common';
 import { CACHE_KEYS, kDownloadMode, PROMISE } from '@/common/consts';
 import { deepCopy } from '@/common/object';
+import { kMcpAutoGrant } from '@/common/options-defaults';
 import { getScriptsByURL } from './db';
+import { getOption } from './options';
 import { setBadge } from './icon';
 import { addOwnCommands, addPublicCommands } from './init';
 import { clearNotifications } from './notifications';
@@ -36,8 +38,11 @@ addPublicCommands({
     const frameDoc = getFrameDocId(isTop, src[kDocumentId], frameId);
     const tabId = tab.id;
     if (!url) url = src.url || tab.url;
-    // A managed origin is granted before the channel is created for this document.
-    if (isTop && isActive() && !hasGrant(tabId) && isManagedOrigin(url)) grantTab(tabId);
+    // A managed origin, or any page while auto-grant is on, is granted before
+    // the channel is created for this document.
+    if (isTop && isActive() && !hasGrant(tabId) && (isManagedOrigin(url) || getOption(kMcpAutoGrant))) {
+      grantTab(tabId);
+    }
     if (isTop) noteManagedInjection(tabId, src[kDocumentId]);
     const mcp = isActive() && hasGrant(tabId) && startDocument(tabId, frameId);
     clearFrameData(tabId, frameDoc);

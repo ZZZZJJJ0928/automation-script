@@ -5,6 +5,9 @@ import { commands } from '@/background/utils/init';
 import { getScriptById } from '@/background/utils/db';
 import { requestMcpConnection } from '@/background/utils/mcp';
 import { startDocument } from '@/background/utils/mcp-execution';
+import { hasGrant } from '@/background/utils/mcp-grants';
+import { setTestOptions } from '@/background/utils/options';
+import storage from '@/background/utils/storage';
 
 jest.mock('@violentmonkey/mcp-client', () => ({
   createClient: jest.fn(),
@@ -28,9 +31,38 @@ jest.mock('@/background/utils/db', () => ({
 jest.mock('@/background/utils/tabs', () => ({
   tabsOnRemoved: { addListener: jest.fn() },
   getTabUrl: tab => tab.url,
+  injectableRe: /^https?:/,
 }));
 jest.mock('@/background/utils/script', () => ({}));
-jest.mock('@/background/utils/storage', () => ({}));
+jest.mock('@/background/utils/storage', () => {
+  const data = {};
+  return {
+    __esModule: true,
+    default: {
+      base: {
+        data,
+        getOne: async key => data[key],
+        setOne: async (key, value) => { data[key] = value; },
+        remove: async (key) => { delete data[key]; },
+      },
+    },
+  };
+});
+jest.mock('@/background/utils/options', () => {
+  const values = {};
+  const hooks = [];
+  const defaults = jest.requireActual('@/common/options-defaults').default;
+  return {
+    values,
+    getOption: key => values[key] ?? defaults[key],
+    hookOptionsInit: (cb) => { hooks.push(cb); },
+    /** Sets options as the settings page would and fires the hooks */
+    setTestOptions(changes) {
+      Object.assign(values, changes);
+      for (const cb of hooks) cb(changes);
+    },
+  };
+});
 jest.mock('@/background/utils/tester', () => ({}));
 
 let tools;
@@ -61,7 +93,60 @@ beforeEach(() => {
   ({ token } = mcp);
   commands.McpRegister({ id: 1, token, handlers: [sum] }, sender);
 });
-afterEach(() => commands.McpDisconnect());
+afterEach(() => {
+  commands.McpDisconnect();
+  setTestOptions({ mcpAutoConnect: false, mcpAutoGrant: false });
+});
+
+test('a connect link needs approval unless auto-connect is on, which also remembers the server', async () => {
+  commands.McpDisconnect();
+  requestMcpConnection('http://127.0.0.1:5679/automation-script-connect?token=first');
+  expect(commands.McpGetState()).toMatchObject({ status: 'idle', pending: { port: 5679 } });
+  commands.McpReject();
+
+  setTestOptions({ mcpAutoConnect: true });
+  requestMcpConnection('http://127.0.0.1:5679/automation-script-connect?token=second');
+  expect(commands.McpGetState()).toMatchObject({ status: 'open', pending: null, port: 5679 });
+  await Promise.resolve();
+  expect(storage.base.data.mcpServer).toEqual({ port: 5679, token: 'second' });
+
+  commands.McpDisconnect();
+  await Promise.resolve();
+  expect(storage.base.data.mcpServer).toBeUndefined();
+});
+
+test('turning auto-connect off forgets the remembered server', async () => {
+  setTestOptions({ mcpAutoConnect: true });
+  await Promise.resolve();
+  expect(storage.base.data.mcpServer).toEqual({ port: 5678, token: 'test' });
+  setTestOptions({ mcpAutoConnect: false });
+  await Promise.resolve();
+  expect(storage.base.data.mcpServer).toBeUndefined();
+});
+
+test('auto-grant grants every open web page once connected, and not other tabs', async () => {
+  browser.tabs.query = jest.fn(async () => [
+    { id: 11, url: 'https://a.example/' },
+    { id: 12, url: 'http://b.example/page' },
+    { id: 13, url: 'chrome://settings/' },
+  ]);
+  commands.McpDisconnect();
+  setTestOptions({ mcpAutoGrant: true });
+  requestMcpConnection('http://127.0.0.1:5678/automation-script-connect?token=test');
+  commands.McpApprove();
+  await new Promise(r => setTimeout(r));
+  expect([11, 12, 13].map(hasGrant)).toEqual([true, true, false]);
+  const { tabs } = await tools.tabs_list();
+  expect(tabs.map(t => t.tabId).sort()).toEqual([11, 12]);
+});
+
+test('enabling auto-grant while connected grants the open pages', async () => {
+  browser.tabs.query = jest.fn(async () => [{ id: 21, url: 'https://c.example/' }]);
+  expect(hasGrant(21)).toBe(false);
+  setTestOptions({ mcpAutoGrant: true });
+  await new Promise(r => setTimeout(r));
+  expect(hasGrant(21)).toBe(true);
+});
 
 test('only the loopback Automation Script connect URL starts an authorization', () => {
   for (const url of [

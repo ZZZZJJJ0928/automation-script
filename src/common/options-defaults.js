@@ -7,6 +7,8 @@ export const kFiltersPopup = 'filtersPopup';
 export const kGmCookieHttpOnly = 'gmCookieHttpOnly';
 export const kGmDownloadViaApi = 'gmDownloadViaApi';
 export const kMcpFileDirectory = 'mcpFileDirectory';
+export const kMcpAutoConnect = 'mcpAutoConnect';
+export const kMcpAutoGrant = 'mcpAutoGrant';
 export const kKillTrailingSpaceOnSave = 'killTrailingSpaceOnSave';
 export const kPageMenuCommands = 'pageMenuCommands';
 export const kPopupWidth = 'popupWidth';
@@ -38,6 +40,10 @@ export default {
   [kGmCookieHttpOnly]: false,
   [kGmDownloadViaApi]: false,
   [kMcpFileDirectory]: 'automation-script',
+  /** Connect to an MCP server without approval and reconnect to it on startup */
+  [kMcpAutoConnect]: false,
+  /** Grant every web page tab to the connected agent */
+  [kMcpAutoGrant]: false,
   [kPageMenuCommands]: false,
   /** @deprecated Kept for backward compatibility; will be removed in the future. */
   autoUpdate: 1,

@@ -2,11 +2,13 @@ import { ErrorCode, createClient, ToolCallError } from '@violentmonkey/mcp-clien
 import browser from '@/common/browser';
 import { i18n, keepAlive } from '@/common';
 import { extensionOptionsPage } from '@/common/safe-globals';
+import { kMcpAutoConnect, kMcpAutoGrant } from '@/common/options-defaults';
 import { getScriptRunAt } from '@/common/script';
 import {
   getScriptById, getScripts, parseScript, removeScripts, updateScriptInfo,
 } from './db';
 import { addOwnCommands, addPublicCommands } from './init';
+import { getOption, hookOptionsInit } from './options';
 import { grantTab, hasGrant, listGrants, revokeTab } from './mcp-grants';
 import {
   ensureManagedAlarm, ensureManagedTabs, forgetManagedTab, getManaged, grantManagedTabs, loadManaged, MANAGED_ALARM,
@@ -37,6 +39,11 @@ let pending = null;
 let client = null;
 let status = 'idle';
 let current = null;
+/** Storage key of the server remembered for auto-connect: { port, token } */
+const SERVER_KEY = 'mcpServer';
+
+const isAutoConnect = () => !!getOption(kMcpAutoConnect);
+const isAutoGrant = () => !!getOption(kMcpAutoGrant);
 
 /** Whether an agent may read this tab: the server is up and the user granted the tab */
 const isObserving = tabId => status === 'open' && hasGrant(tabId);
@@ -54,13 +61,15 @@ addOwnCommands({
   }),
   McpApprove() {
     if (!pending) return;
-    connect(pending);
+    approve(pending);
     pending = null;
   },
   McpReject() {
     pending = null;
   },
   McpDisconnect() {
+    // An explicit disconnect also forgets the server, or the next startup would reconnect
+    forgetServer();
     client?.close();
     client = current = null;
     status = 'idle';
@@ -94,6 +103,47 @@ addOwnCommands({
     dropExecutionTab(tabId);
     dropFileTab(tabId);
   },
+});
+
+/** Connects to an approved server and remembers it when auto-connect is on. */
+function approve(server) {
+  connect(server);
+  if (isAutoConnect() && !getManaged()) storage.base.setOne(SERVER_KEY, server).catch(() => {});
+}
+
+function forgetServer() {
+  return storage.base.remove(SERVER_KEY).catch(() => {});
+}
+
+/**
+ * Grants every open web page while auto-grant is on. Documents that loaded before
+ * the grant have no script channel until they reload (the agent can use tab_reload),
+ * so they are not reloaded here: that could lose what the user typed.
+ */
+async function autoGrantTabs() {
+  if (status !== 'open' || !isAutoGrant()) return;
+  for (const tab of await browser.tabs.query({})) {
+    if (tab.id >= 0 && injectableRe.test(getTabUrl(tab))) grantTab(tab.id);
+  }
+}
+
+hookOptionsInit((changes, firstRun) => {
+  if (firstRun) {
+    // Startup, including an MV3 service worker restart: reconnect to the remembered server.
+    loadManaged().then(async value => {
+      if (value || client || !isAutoConnect()) return;
+      const server = await storage.base.getOne(SERVER_KEY);
+      if (!client && server?.port > 0 && server.token) connect(server);
+    }).catch(() => {});
+    return;
+  }
+  if (kMcpAutoGrant in changes && changes[kMcpAutoGrant]) autoGrantTabs().catch(() => {});
+  if (kMcpAutoConnect in changes) {
+    if (!changes[kMcpAutoConnect]) forgetServer();
+    else if (current?.port && current.token && !getManaged()) {
+      storage.base.setOne(SERVER_KEY, { port: current.port, token: current.token }).catch(() => {});
+    }
+  }
 });
 
 /** Forgets every grant, since no agent can act on those tabs anymore */
@@ -172,6 +222,10 @@ export function requestMcpConnection(url) {
   const token = url.searchParams.get('token');
   if (!(port > 0 && port < 65536) || !token) return false;
   pending = { port, token };
+  if (isAutoConnect()) {
+    approve(pending);
+    pending = null;
+  }
   return true;
 }
 
@@ -181,7 +235,7 @@ export function openMcpAuthorization(tabId) {
 
 function connect({ port, token }) {
   client?.close();
-  current = { port };
+  current = { port, token };
   client = createClient({
     host: HOST,
     port,
@@ -197,8 +251,9 @@ function connect({ port, token }) {
       dropGrants();
       clearObserved();
       clearExecution();
-    clearFiles();
+      clearFiles();
     }
+    if (s === 'open') autoGrantTabs().catch(() => {});
     if (s === 'open' && getManaged()) {
       ensureManagedAlarm();
       grantManagedTabs(hasGrant, grantTab).then(ensureManagedTabs).catch(() => {});
