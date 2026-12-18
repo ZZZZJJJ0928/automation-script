@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 推荐推文导出
 // @namespace    local.automation-script.x-for-you
-// @version      2.0.1
+// @version      2.1.1
 // @description  通过 MCP 读取 X「为你推荐」推文和推文评论（按页懒加载），也可从扩展菜单导出 JSON。
 // @match        https://x.com/*
 // @run-at       document-start
@@ -77,13 +77,35 @@
     return decodeEntities(text).trim();
   }
 
+  const pictureHost = /^https:\/\/pbs\.twimg\.com\/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\//;
+  const videoHost = /^https:\/\/video\.twimg\.com\//;
+
+  /** 图片、视频与 GIF：照片或封面（url）、尺寸、时长，以及视频的 mp4 版本（不要 HLS）。最多 4 项。 */
   function tweetMedia(legacy) {
-    return (legacy.extended_entities?.media || legacy.entities?.media || [])
-      .map(m => m.media_url_https || '')
-      .filter(src => /^https:\/\/pbs\.twimg\.com\/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\//.test(src))
-      .map(src => (src.includes('?') ? src : `${src}?name=small`))
-      .filter((src, index, all) => all.indexOf(src) === index)
-      .slice(0, 4);
+    const seen = new Set();
+    const out = [];
+    for (const m of legacy.extended_entities?.media || legacy.entities?.media || []) {
+      const url = m.media_url_https || '';
+      if (!pictureHost.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      const type = m.type === 'video' || m.type === 'animated_gif' ? m.type : 'photo';
+      const item = {
+        type,
+        url,
+        width: Number(m.original_info?.width) || 0,
+        height: Number(m.original_info?.height) || 0,
+      };
+      if (type !== 'photo') {
+        const info = m.video_info || {};
+        if (Number(info.duration_millis) > 0) item.durationMs = Number(info.duration_millis);
+        item.variants = (info.variants || [])
+          .filter(v => v.content_type === 'video/mp4' && videoHost.test(v.url || ''))
+          .map(v => ({ url: v.url, bitrate: Number(v.bitrate) || 0 }));
+      }
+      out.push(item);
+      if (out.length === 4) break;
+    }
+    return out;
   }
 
   /** 一条推文结果 → 与 getForYouTweets 相同的字段。转帖返回原推文，context 写明谁转帖。 */
@@ -341,8 +363,10 @@
 
   // ---------- 页面状态与导航 ----------
 
+  const signInPage = /^\/(?:login|i\/flow\/login|logout)/;
+
   function checkSignedIn() {
-    if (/^\/(?:login|i\/flow\/login|logout)/.test(location.pathname)) fail('x_signed_out', '后端浏览器中的 X 未登录。');
+    if (signInPage.test(location.pathname)) fail('x_signed_out', '后端浏览器中的 X 未登录。');
     if (Date.now() - problems.signedOut < 60000) fail('x_signed_out', 'X 拒绝了请求，后端浏览器中的 X 可能已退出登录。');
     if (Date.now() - problems.rateLimited < 60000) fail('x_rate_limited', 'X 暂时限制了访问频率，请稍后再试。');
   }
@@ -377,11 +401,15 @@
    */
   async function goForYou(fresh) {
     if (location.pathname !== '/home' || fresh) {
+      // 刚重新加载（如脚本升级后）时 X 还没渲染出侧栏：先等它，登录页才算未登录。
+      await until(() => document.querySelector(homeLink) || signInPage.test(location.pathname), 10000);
+      checkSignedIn();
       const link = document.querySelector(homeLink);
       if (link) link.click();
       else spaGo('/home');
       if (!await until(() => location.pathname === '/home' && selectedTab(), 10000)) {
-        fail('x_signed_out', 'X 首页没有加载出来，请确认此标签页已登录 X。');
+        checkSignedIn();
+        fail('x_loading', 'X 首页还没加载出来，请稍后再试。');
       }
     }
     if (!onForYou()) {

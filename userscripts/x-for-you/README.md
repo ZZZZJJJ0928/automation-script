@@ -26,10 +26,11 @@
 
 - `xfeedTimeline` `{"fresh":true}` 回到「为你推荐」顶部并返回 X 重新加载的第一页；`{"fresh":false}` 滚到底，返回 X 加载的下一页。结果为 `{posts, hasMore, pages}`。
 - `xfeedReplies` `{"id":"推文ID","pages":已取得页数}` 在页面内打开推文（不刷新），向下滚动直到第 `pages+1` 页，返回之后的 `replies`（每条带 `threadId`、`depth`、`replyTo`、`moreInX`）、`focal`、累计 `pages` 和 `hasMore`。页面内导航不生效时会整页打开推文，这次调用随旧页面取消，重试即可。
+- 2.1.0 起，`posts`、`replies`、`focal` 里每条的 `media` 是对象数组（最多 4 项）：`{type: photo|video|animated_gif, url（照片或封面，pbs.twimg.com）, width, height, durationMs?, variants?: [{url（video.twimg.com 上的 mp4）, bitrate}]}`。菜单导出和 `getForYouTweets` 仍是图片地址字符串。
 - `xfeedProbe` 列出最近拦截到的请求，用于核对。
 
-失败时 `error` 以 `x_code: 说明` 开头（如 `x_signed_out`、`x_rate_limited`、`x_not_visible`、`x_format`）。
+失败时 `error` 以 `x_code: 说明` 开头（如 `x_signed_out`、`x_rate_limited`、`x_not_visible`、`x_format`）。只有页面在登录页时才报 `x_signed_out`；首页还没渲染出来（如刚重新加载）报 `x_loading`，稍后重试即可（2.1.1 起）。
 
 ## SparkClaw 与静思手机端
 
-SparkClaw Gateway 内嵌了本脚本的副本（`services/gateway/internal/xfeed/x-for-you.user.js`），通过邮件同一个 Automation Script MCP 服务按版本自动安装或更新，并以 `xfeed.list`、`xfeed.replies` 提供给静思手机端「今日」左侧的 X 推荐页及其评论页。修改本脚本后请同步该副本并提高 `@version`。
+SparkClaw Gateway 内嵌了本脚本的副本（`services/gateway/internal/xfeed/x-for-you.user.js`），通过邮件同一个 Automation Script MCP 服务按版本自动安装或更新，并以 `xfeed.list`、`xfeed.replies`、`xfeed.media` 提供给静思手机端「今日」左侧的 X 推荐页及其评论页；图片和视频由 Gateway 从 X 的 CDN 按需拉取并缓存，手机在应用内查看。修改本脚本后请同步该副本并提高 `@version`。
