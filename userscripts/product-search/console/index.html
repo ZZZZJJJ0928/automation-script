@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>商品搜索控制台 · Automation Script</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="bar">
+    <div class="brand"><span class="glyph" aria-hidden="true"><i></i><i></i><i></i></span>Automation Script</div>
+    <span class="local">本机控制台</span>
+  </div></header>
+  <main>
+    <h1>商品搜索<span>控制台</span></h1>
+    <form id="search-form">
+      <div class="fields">
+        <label class="name">商品名称<input name="name" maxlength="200" value="无线鼠标" placeholder="例如，无线鼠标"></label>
+        <label>品牌<input name="brand" maxlength="200" placeholder="例如，罗技"></label>
+        <label>型号<input name="model" maxlength="200" placeholder="例如，G304"></label>
+      </div>
+      <details class="advanced"><summary>更多条件</summary><div class="fields extra">
+        <label>规格<input name="specification" maxlength="200" placeholder="尺寸、颜色或容量"></label>
+        <label>其他关键词<input name="keywords" maxlength="200" placeholder="例如，静音"></label>
+      </div></details>
+      <div class="actions">
+        <fieldset><legend class="sr">搜索平台</legend><div class="options">
+          <label><input type="radio" name="platform" value="both" checked><span>双平台</span></label>
+          <label><input type="radio" name="platform" value="taobao"><span>淘宝</span></label>
+          <label><input type="radio" name="platform" value="jd"><span>京东</span></label>
+        </div></fieldset>
+        <label class="quantity">每站 <input name="limit" type="number" min="1" max="20" step="1" value="5" required> 件</label>
+        <button type="submit" id="submit"><span class="lens" aria-hidden="true"></span><span id="submit-label">搜索商品</span></button>
+      </div>
+      <p id="form-error" class="error" role="alert" hidden></p>
+    </form>
+    <div class="section-head"><h2>搜索结果</h2><p id="run-status" role="status"></p></div>
+    <div class="results" id="results"></div>
+  </main>
+  <template id="panel">
+    <section class="panel">
+      <header class="panel-header"><div><span class="platform-mark" aria-hidden="true"></span><h3></h3></div><code class="tool-name"></code></header>
+      <div class="panel-tools"><div class="switch"><button type="button" data-view="list" aria-pressed="true">商品列表</button><button type="button" data-view="raw" aria-pressed="false" disabled>原始 JSON</button></div><span class="count"></span></div>
+      <div class="listing"></div>
+      <div class="raw" hidden><button type="button" class="copy">复制 JSON</button><pre tabindex="0"></pre></div>
+      <footer class="meta" hidden></footer>
+    </section>
+  </template>
+</body>
+</html>
