@@ -65,6 +65,8 @@ export function ensureManagedAlarm() {
 export function resetManaged() {
   managed = null;
   loaded = null;
+  opened = null;
+  ensuring = Promise.resolve();
 }
 
 /** Whether a document at url may be granted without a person. */
@@ -87,6 +89,21 @@ export async function grantManagedTabs(hasGrant, grantTab) {
   }
 }
 
+/** Session key of the tabs opened below: {origin: tabId} */
+const OPENED_KEY = 'sparkclawManagedOpened';
+const sessionStore = () => globalThis.chrome?.storage?.session;
+/** origin -> id of the tab opened for its managed URL; null until read from the session */
+let opened = null;
+let ensuring = Promise.resolve();
+
+async function readOpened() {
+  if (!opened) {
+    const stored = await sessionStore()?.get(OPENED_KEY).catch(() => null);
+    opened = new Map(Object.entries(stored?.[OPENED_KEY] || {}));
+  }
+  return opened;
+}
+
 /**
  * Opens one window per managed URL whose origin has no tab, and moves every
  * other managed tab into a window of its own. A background tab's document is
@@ -95,17 +112,39 @@ export async function grantManagedTabs(hasGrant, grantTab) {
  * the active tab of a normal window stays visible. The window is maximized:
  * in a default-sized window Outlook collapses its folder pane, which carries
  * the mailbox address the scripts verify.
+ *
+ * A signed-out site sends its managed URL to a sign-in page on another origin
+ * (Gmail, JD), so that origin never gets a tab. The tab opened for it is
+ * remembered for the browser session, across worker restarts, and no second
+ * window is opened while it exists (seen on a signed-out host: a new Gmail and
+ * JD window with every repair). Runs one at a time for the same reason.
  */
-export async function ensureManagedTabs() {
+export function ensureManagedTabs() {
+  ensuring = ensuring.then(ensureManagedTabsOnce, ensureManagedTabsOnce);
+  return ensuring;
+}
+
+async function ensureManagedTabsOnce() {
   if (!managed) return;
   const tabs = await browser.tabs.query({});
   const open = new Set(tabs.map(t => originOf(t.url || t.pendingUrl || '')));
+  const ids = new Set(tabs.map(t => t.id));
+  const known = await readOpened();
+  let changed = false;
+  for (const [origin, tabId] of known) {
+    if (!ids.has(tabId)) changed = known.delete(origin);
+  }
   const maximize = win => win?.id != null && browser.windows.update(win.id, { state: 'maximized' }).catch(() => {});
   for (const url of managed.tabs) {
-    if (open.has(originOf(url))) continue;
-    open.add(originOf(url));
-    await maximize(await browser.windows.create({ url, focused: false, state: 'normal' }).catch(() => null));
+    const origin = originOf(url);
+    if (open.has(origin) || known.has(origin)) continue;
+    open.add(origin);
+    const win = await browser.windows.create({ url, focused: false, state: 'normal' }).catch(() => null);
+    const tabId = win?.tabs?.[0]?.id;
+    if (tabId != null) changed = !!known.set(origin, tabId);
+    await maximize(win);
   }
+  if (changed) await sessionStore()?.set({ [OPENED_KEY]: Object.fromEntries(known) }).catch(() => {});
   for (const tab of tabs) {
     if (tab.id == null || !isManagedOrigin(tab.url || tab.pendingUrl || '')) continue;
     const alone = tabs.every(other => other.windowId !== tab.windowId || other.id === tab.id);

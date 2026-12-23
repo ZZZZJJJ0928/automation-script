@@ -81,6 +81,25 @@ test('repair grants managed tabs, reloads only complete ones and reopens a missi
   expect(browser.windows.create.mock.calls).toEqual([[{ url: 'https://mail.google.com/mail/u/0/#inbox', focused: false, state: 'normal' }]]);
 });
 
+test('a managed URL that left its origin for a sign-in page is not opened again', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => file }));
+  await loadManaged();
+  // Signed out: the opened tab ends on the sign-in origin, so the managed origin stays without a tab.
+  let tabs = [];
+  browser.tabs.query = jest.fn(async () => tabs);
+  browser.windows.create = jest.fn(async () => ({ id: 50, tabs: [{ id: 8 }] }));
+  browser.windows.update = jest.fn(async () => ({}));
+  await ensureManagedTabs();
+  expect(browser.windows.create).toHaveBeenCalledTimes(1);
+  tabs = [{ id: 8, url: 'https://accounts.google.com/signin', windowId: 50 }];
+  await Promise.all([ensureManagedTabs(), ensureManagedTabs()]);
+  expect(browser.windows.create).toHaveBeenCalledTimes(1);
+  // Closing that tab lets the next repair open the managed URL again.
+  tabs = [];
+  await ensureManagedTabs();
+  expect(browser.windows.create).toHaveBeenCalledTimes(2);
+});
+
 test('a managed document without an injector is replaced once', async () => {
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => file }));
   await loadManaged();
