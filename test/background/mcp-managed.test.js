@@ -1,7 +1,7 @@
 import browser from '@/common/browser';
 import {
   checkManagedInjection, ensureManagedTabs, grantManagedTabs, isManagedOrigin, loadManaged,
-  noteManagedInjection, replaceManagedTab, resetManaged, resetManagedInjection,
+  closeManagedTab, noteManagedInjection, openManagedTab, replaceManagedTab, resetManaged, resetManagedInjection,
 } from '@/background/utils/mcp-managed';
 
 const file = {
@@ -132,4 +132,64 @@ test('a hung managed tab is replaced by its managed URL, once per interval', asy
   expect(browser.tabs.remove.mock.calls).toEqual([[5]]);
   expect(await replaceManagedTab(5)).toEqual({ error: 'throttled' });
   expect(browser.tabs.create).toHaveBeenCalledTimes(1);
+});
+
+const shops = {
+  ...file,
+  grant_origins: ['https://mail.google.com', 'https://www.jd.com'],
+  tabs: [{ url: 'https://mail.google.com/mail/u/0/#inbox' }, { url: 'https://www.jd.com/', open: 'on_demand' }],
+};
+
+test('an on-demand managed URL is opened only when an agent asks for it', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => shops }));
+  await loadManaged();
+  const tabs = [];
+  browser.tabs.query = jest.fn(async () => tabs);
+  browser.windows.update = jest.fn(async () => {});
+  browser.windows.create = jest.fn(async ({ url }) => {
+    const tab = { id: 40 + tabs.length, url, windowId: 400 + tabs.length };
+    tabs.push(tab);
+    return { id: tab.windowId, tabs: [tab] };
+  });
+  browser.windows.get = jest.fn(async id => ({ id, state: 'maximized' }));
+  await ensureManagedTabs();
+  await ensureManagedTabs();
+  expect(browser.windows.create.mock.calls.map(([o]) => o.url)).toEqual(['https://mail.google.com/mail/u/0/#inbox']);
+
+  expect(await openManagedTab('https://evil.example/')).toEqual({ error: 'unmanaged' });
+  const first = await openManagedTab('https://www.jd.com/search?q=1');
+  expect(first).toMatchObject({ opened: true, tab: { url: 'https://www.jd.com/' } });
+  expect(browser.windows.create).toHaveBeenLastCalledWith({ url: 'https://www.jd.com/', focused: true, state: 'normal' });
+  expect(await openManagedTab('https://www.jd.com/')).toMatchObject({ opened: false, tab: { id: first.tab.id } });
+
+  // The site sent the tab to its sign-in page: the same tab is returned, not a second window.
+  first.tab.url = 'https://passport.jd.com/new/login.aspx';
+  expect(await openManagedTab('https://www.jd.com/')).toMatchObject({ opened: false, tab: { id: first.tab.id, url: 'https://passport.jd.com/new/login.aspx' } });
+  await ensureManagedTabs();
+  expect(browser.windows.create).toHaveBeenCalledTimes(2);
+});
+
+test('only a tab opened on demand is closed after a one-off read', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => shops }));
+  await loadManaged();
+  const tabs = [{ id: 1, url: 'https://mail.google.com/mail/u/0/', windowId: 1 }];
+  browser.tabs.query = jest.fn(async () => tabs);
+  browser.tabs.get = jest.fn(async id => tabs.find(t => t.id === id) || Promise.reject(new Error('gone')));
+  browser.tabs.remove = jest.fn(async id => { tabs.splice(tabs.findIndex(t => t.id === id), 1); });
+  browser.windows.update = jest.fn(async () => {});
+  browser.windows.create = jest.fn(async ({ url }) => {
+    const tab = { id: 50, url, windowId: 500 };
+    tabs.push(tab);
+    return { id: 500, tabs: [tab] };
+  });
+  const { tab } = await openManagedTab('https://www.jd.com/');
+  expect(await closeManagedTab(1)).toEqual({ error: 'unmanaged' }); // a page that stays
+  expect(await closeManagedTab(99)).toEqual({ error: 'unmanaged' });
+  tab.url = 'https://passport.jd.com/new/login.aspx';
+  expect(await closeManagedTab(tab.id)).toEqual({ error: 'unmanaged' }); // the owner is signing in
+  tab.url = 'https://www.jd.com/';
+  expect(await closeManagedTab(tab.id)).toEqual({ closed: true });
+  expect(browser.tabs.remove).toHaveBeenCalledWith(50);
+  // Closed, not lost: the next need opens it again.
+  expect(await openManagedTab('https://www.jd.com/')).toMatchObject({ opened: true });
 });

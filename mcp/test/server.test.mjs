@@ -50,6 +50,8 @@ test('MCP discovery and real HTTP/WebSocket transport preserve calls, reports an
     received.push(msg);
     const data = msg.tool === 'file_storage' ? { directory: '邮件归档/2026', downloadDirectory: '/Downloads' }
       : msg.tool === 'tab_replace' ? { tabId: 8, url: 'https://mail.example/' }
+      : msg.tool === 'tab_close' ? { tabId: 9, closed: true }
+      : msg.tool === 'tab_open' ? { tabId: 9, url: 'https://shop.example/', opened: true, granted: false, managed: true }
       : msg.tool === 'script_call' ? { result }
       : msg.tool === 'script_handlers' ? { scripts }
         : msg.tool === 'script_files' ? { files: [file] }
@@ -98,6 +100,10 @@ test('MCP discovery and real HTTP/WebSocket transport preserve calls, reports an
   const replaced = await client.callTool({ name: 'tab_replace', arguments: { tabId: 7 } });
   assert.deepEqual(replaced.structuredContent, { tabId: 8, url: 'https://mail.example/' });
   assert.deepEqual(received.at(-1).params, { tabId: 7 });
+  const opened = await client.callTool({ name: 'tab_open', arguments: { url: 'https://shop.example/' } });
+  assert.deepEqual(opened.structuredContent, { tabId: 9, url: 'https://shop.example/', opened: true, granted: false, managed: true });
+  const closed = await client.callTool({ name: 'tab_close', arguments: { tabId: 9 } });
+  assert.deepEqual(closed.structuredContent, { tabId: 9, closed: true });
   for (const args of [{ handler: 'export', timeoutMs: 99999 }, {}]) {
     const invalid = await client.callTool({ name: 'script_call', arguments: { tabId: 7, scriptId: 1, ...args } });
     assert.equal(invalid.isError, true);
@@ -112,4 +118,6 @@ test('read-only mode denies script execution while permitting result and file re
   assert.equal(session.isAllowed('script_files'), true);
   assert.equal(session.isAllowed('file_storage'), true);
   assert.equal(session.isAllowed('tab_replace'), false);
+  assert.equal(session.isAllowed('tab_open'), false);
+  assert.equal(session.isAllowed('tab_close'), false);
 });

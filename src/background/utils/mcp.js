@@ -12,6 +12,7 @@ import { getOption, hookOptionsInit } from './options';
 import { grantTab, hasGrant, listGrants, revokeTab } from './mcp-grants';
 import {
   ensureManagedAlarm, ensureManagedTabs, forgetManagedTab, getManaged, grantManagedTabs, loadManaged, MANAGED_ALARM,
+  closeManagedTab, isManagedOrigin, openManagedTab,
   replaceManagedTab, watchManagedInjection,
 } from './mcp-managed';
 import {
@@ -417,6 +418,23 @@ function registerTools(c) {
     if (error === 'throttled') throw new ToolCallError(ErrorCode.Denied, `Tab ${tabId} was replaced too recently`);
     // The new document is granted when its injector asks, as any managed tab.
     return { tabId: tab.id, url: tab.pendingUrl || tab.url || '' };
+  });
+
+  c.handle('tab_open', async ({ url }) => {
+    const { tab, opened, error } = await openManagedTab(url);
+    if (error === 'unmanaged') throw new ToolCallError(ErrorCode.Denied, 'The URL is not on a managed origin');
+    if (error) throw new ToolCallError(ErrorCode.Internal, 'The managed tab could not be opened');
+    // A managed document is granted when its injector asks; one the site sent
+    // to its sign-in page is on another origin and stays ungranted.
+    const tabUrl = tab.url || tab.pendingUrl || '';
+    return { tabId: tab.id, url: tabUrl, opened, granted: hasGrant(tab.id), managed: isManagedOrigin(tabUrl) };
+  });
+
+  c.handle('tab_close', async ({ tabId }) => {
+    await getGrantedTab(tabId);
+    const { error } = await closeManagedTab(tabId);
+    if (error) throw new ToolCallError(ErrorCode.Denied, `Tab ${tabId} was not opened on demand`);
+    return { tabId, closed: true };
   });
 
   c.handle('script_logs', ({ tabId, ...opts }) => {

@@ -47,13 +47,28 @@ export const fileTools = {
 };
 
 // A managed (operator-installed) build can replace a mail tab whose document no
-// longer answers; reloads keep a hung renderer. Refused for other tabs.
+// longer answers (reloads keep a hung renderer) and open a managed site on
+// demand. Refused for other tabs and origins.
 export const tabTools = {
   tab_replace: {
     title: 'Replace managed tab',
     description: 'Close a granted tab of a managed origin and open its origin\'s managed URL in a new tab, for a document that no longer answers (a reload keeps a hung renderer). At most once per origin in 10 minutes. Returns the new tabId; its scripts register once the new document loads. Refused for unmanaged tabs.',
     input: z.object({ tabId }),
     output: z.object({ tabId: z.number().int(), url: z.string() }),
+    annotations: { destructiveHint: true },
+  },
+  tab_open: {
+    title: 'Open managed tab',
+    description: 'Open the managed URL of a managed origin when the agent needs that site, or return the tab already there. A managed build opens "on_demand" sites only through this tool, so a site the owner does not use shows no window. Returns tabId, the tab\'s current url, opened (a new window was created), granted, and managed: false means the site sent the tab to a sign-in page on another origin, which the owner has to complete by hand; call again afterwards. Refused for URLs outside the managed origins.',
+    input: z.object({ url: z.string().url().max(2048) }),
+    output: z.object({ tabId: z.number().int(), url: z.string(), opened: z.boolean(), granted: z.boolean(), managed: z.boolean() }),
+    annotations: {},
+  },
+  tab_close: {
+    title: 'Close on-demand tab',
+    description: 'Close a granted tab that tab_open opened for an "on_demand" managed URL, when a one-off read is finished and the page need not stay open. Leave a page that is operated continuously open instead: it saves the load and connection time of the next call. The site session stays in the browser profile, so a later tab_open is signed in. Refused for tabs the owner opened, tabs of other managed URLs and unmanaged tabs.',
+    input: z.object({ tabId }),
+    output: z.object({ tabId: z.number().int(), closed: z.boolean() }),
     annotations: { destructiveHint: true },
   },
 };

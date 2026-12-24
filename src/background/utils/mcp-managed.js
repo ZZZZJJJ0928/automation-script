@@ -9,12 +9,18 @@
  *   "schema_version": 1,
  *   "mcp": {"port": 5678, "token": "..."},
  *   "grant_origins": ["https://mail.google.com"],
- *   "tabs": [{"url": "https://mail.google.com/mail/u/0/#inbox"}]
+ *   "tabs": [{"url": "https://mail.google.com/mail/u/0/#inbox"},
+ *            {"url": "https://www.jd.com/", "open": "on_demand"}]
  * }
+ *
+ * A tab without "open" is opened with the browser and reopened when it goes
+ * missing. An "on_demand" tab is opened only when an agent asks for it with
+ * the tab_open tool, so a site the owner does not use shows no window and no
+ * sign-in page.
  */
 import browser from '@/common/browser';
 
-/** @type {{port:number, token:string, origins:Set<string>, tabs:string[]} | null} */
+/** @type {{port:number, token:string, origins:Set<string>, tabs:string[], onDemand:Set<string>} | null} */
 let managed = null;
 let loaded = null;
 
@@ -32,8 +38,10 @@ function parse(value) {
   const { port, token } = value.mcp || {};
   if (!(Number.isInteger(port) && port > 0 && port < 65536) || typeof token !== 'string' || !/^[\w-]{16,256}$/.test(token)) return null;
   const origins = new Set((value.grant_origins || []).map(originOf).filter(Boolean));
-  const tabs = (value.tabs || []).map(t => t?.url).filter(url => origins.has(originOf(url)));
-  return { port, token, origins, tabs };
+  const entries = (value.tabs || []).filter(t => origins.has(originOf(t?.url)));
+  const tabs = entries.map(t => t.url);
+  const onDemand = new Set(entries.filter(t => t.open === 'on_demand').map(t => originOf(t.url)));
+  return { port, token, origins, tabs, onDemand };
 }
 
 /** Reads the managed file once per service worker. */
@@ -137,7 +145,7 @@ async function ensureManagedTabsOnce() {
   const maximize = win => win?.id != null && browser.windows.update(win.id, { state: 'maximized' }).catch(() => {});
   for (const url of managed.tabs) {
     const origin = originOf(url);
-    if (open.has(origin) || known.has(origin)) continue;
+    if (open.has(origin) || known.has(origin) || managed.onDemand.has(origin)) continue;
     open.add(origin);
     const win = await browser.windows.create({ url, focused: false, state: 'normal' }).catch(() => null);
     const tabId = win?.tabs?.[0]?.id;
@@ -155,6 +163,66 @@ async function ensureManagedTabsOnce() {
     const win = await browser.windows.get(tab.windowId).catch(() => null);
     if (win && win.state !== 'maximized') await maximize(win);
   }
+}
+
+/**
+ * Opens the managed URL of url's origin when an agent needs that site, and
+ * returns the tab already there otherwise: a tab on the origin, or the tab
+ * opened for it earlier that the site sent to its sign-in page (its url then
+ * tells the agent the owner has to sign in). The window is brought forward
+ * only when it is new, so the owner sees the page that needs them.
+ * @returns {Promise<{tab?: chrome.tabs.Tab, opened?: boolean, error?: 'unmanaged'|'failed'}>}
+ */
+export function openManagedTab(url) {
+  const run = () => openManagedTabOnce(url);
+  const result = ensuring.then(run, run);
+  ensuring = result.catch(() => {});
+  return result;
+}
+
+async function openManagedTabOnce(url) {
+  const origin = originOf(url);
+  const target = origin && managed?.tabs.find(item => originOf(item) === origin);
+  if (!target) return { error: 'unmanaged' };
+  const tabs = await browser.tabs.query({});
+  const existing = tabs.find(t => t.id != null && originOf(t.url || t.pendingUrl || '') === origin);
+  if (existing) return { tab: existing, opened: false };
+  const known = await readOpened();
+  const redirected = tabs.find(t => t.id != null && t.id === known.get(origin));
+  if (redirected) return { tab: redirected, opened: false };
+  const win = await browser.windows.create({ url: target, focused: true, state: 'normal' }).catch(() => null);
+  const tab = win?.tabs?.[0];
+  if (tab?.id == null) return { error: 'failed' };
+  known.set(origin, tab.id);
+  await sessionStore()?.set({ [OPENED_KEY]: Object.fromEntries(known) }).catch(() => {});
+  if (win.id != null) await browser.windows.update(win.id, { state: 'maximized' }).catch(() => {});
+  return { tab, opened: true };
+}
+
+/**
+ * Closes a tab this extension opened for an on-demand managed URL, when the
+ * agent is done with a one-off read and the page need not stay. A page that is
+ * operated continuously (mail, a feed) is simply never closed by its agent.
+ * A tab the owner opened themselves, or one of a URL that is not on demand,
+ * is refused, and so is a tab on a sign-in page, which the owner still needs.
+ * @returns {Promise<{closed?: boolean, error?: 'unmanaged'}>}
+ */
+export function closeManagedTab(tabId) {
+  const run = () => closeManagedTabOnce(tabId);
+  const result = ensuring.then(run, run);
+  ensuring = result.catch(() => {});
+  return result;
+}
+
+async function closeManagedTabOnce(tabId) {
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  const origin = originOf(tab?.url || tab?.pendingUrl || '');
+  const known = await readOpened();
+  if (!tab || !managed?.onDemand.has(origin) || known.get(origin) !== tabId) return { error: 'unmanaged' };
+  await browser.tabs.remove(tabId).catch(() => {});
+  known.delete(origin);
+  await sessionStore()?.set({ [OPENED_KEY]: Object.fromEntries(known) }).catch(() => {});
+  return { closed: true };
 }
 
 /** How long after a managed document completes its injector must have reached us */
