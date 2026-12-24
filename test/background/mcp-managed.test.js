@@ -1,7 +1,7 @@
 import browser from '@/common/browser';
 import {
   checkManagedInjection, ensureManagedTabs, grantManagedTabs, isManagedOrigin, loadManaged,
-  closeManagedTab, noteManagedInjection, openManagedTab, replaceManagedTab, resetManaged, resetManagedInjection,
+  closeManagedTab, noteManagedInjection, noteManagedReplaced, openManagedTab, replaceManagedTab, resetManaged, resetManagedInjection,
 } from '@/background/utils/mcp-managed';
 
 const file = {
@@ -192,4 +192,35 @@ test('only a tab opened on demand is closed after a one-off read', async () => {
   expect(browser.tabs.remove).toHaveBeenCalledWith(50);
   // Closed, not lost: the next need opens it again.
   expect(await openManagedTab('https://www.jd.com/')).toMatchObject({ opened: true });
+});
+
+test('an on-demand tab that got a new id is still the one opened on demand', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => shops }));
+  await loadManaged();
+  const tabs = [];
+  browser.tabs.query = jest.fn(async () => tabs);
+  browser.tabs.get = jest.fn(async id => tabs.find(t => t.id === id) || Promise.reject(new Error('gone')));
+  browser.tabs.remove = jest.fn(async id => { tabs.splice(tabs.findIndex(t => t.id === id), 1); });
+  browser.tabs.create = jest.fn(async ({ url }) => {
+    const tab = { id: 61, url, windowId: 600, index: 1 };
+    tabs.push(tab);
+    return tab;
+  });
+  browser.windows.update = jest.fn(async () => {});
+  browser.windows.create = jest.fn(async ({ url }) => {
+    const tab = { id: 60, url, windowId: 600, index: 0 };
+    tabs.push(tab);
+    return { id: 600, tabs: [tab] };
+  });
+  browser.webNavigation = { getFrame: jest.fn(async () => ({ documentId: 'doc-1' })) };
+  await openManagedTab('https://www.jd.com/');
+  // Seen on Chromium 159: the injection repair replaced the freshly opened tab.
+  expect(await checkManagedInjection(60, 'doc-1', () => true)).toBe(true);
+  expect(tabs.map(t => t.id)).toEqual([61]);
+  expect(await closeManagedTab(61)).toEqual({ closed: true });
+  // The browser swapping a tab (prerender) is followed the same way.
+  const { tab } = await openManagedTab('https://www.jd.com/');
+  tab.id = 62;
+  await noteManagedReplaced(62, 60);
+  expect(await closeManagedTab(62)).toEqual({ closed: true });
 });

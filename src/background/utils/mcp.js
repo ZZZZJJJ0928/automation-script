@@ -12,7 +12,7 @@ import { getOption, hookOptionsInit } from './options';
 import { grantTab, hasGrant, listGrants, revokeTab } from './mcp-grants';
 import {
   ensureManagedAlarm, ensureManagedTabs, forgetManagedTab, getManaged, grantManagedTabs, loadManaged, MANAGED_ALARM,
-  closeManagedTab, isManagedOrigin, openManagedTab,
+  closeManagedTab, isManagedOrigin, noteManagedReplaced, openManagedTab,
   replaceManagedTab, watchManagedInjection,
 } from './mcp-managed';
 import {
@@ -285,7 +285,10 @@ tabsOnRemoved.addListener((tabId) => {
   setTimeout(repairManaged, 3000);
 });
 watchManagedInjection(() => status === 'open');
-browser.tabs.onReplaced?.addListener(() => setTimeout(repairManaged, 1000));
+browser.tabs.onReplaced?.addListener((addedTabId, removedTabId) => {
+  noteManagedReplaced(addedTabId, removedTabId).catch(() => {});
+  setTimeout(repairManaged, 1000);
+});
 
 function getAliveScript(id) {
   const script = getScriptById(id);

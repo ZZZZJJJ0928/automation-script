@@ -113,6 +113,24 @@ async function readOpened() {
 }
 
 /**
+ * A remembered tab got a new id: the browser swapped it (prerender), or a
+ * repair below replaced it by a new tab. The new tab is the one opened for
+ * the managed URL from then on, so it is still found and can still be closed.
+ */
+export function noteManagedReplaced(toId, fromId) {
+  const run = async () => {
+    const known = await readOpened();
+    let changed = false;
+    for (const [origin, id] of known) {
+      if (id === fromId) changed = !!known.set(origin, toId);
+    }
+    if (changed) await sessionStore()?.set({ [OPENED_KEY]: Object.fromEntries(known) }).catch(() => {});
+  };
+  ensuring = ensuring.then(run, run);
+  return ensuring;
+}
+
+/**
  * Opens one window per managed URL whose origin has no tab, and moves every
  * other managed tab into a window of its own. A background tab's document is
  * hidden and runs no animation frames, so a mail client there neither renders
@@ -258,7 +276,8 @@ export async function checkManagedInjection(tabId, documentId, isOpen) {
   const origin = originOf(url);
   if (Date.now() - (replacedAt.get(origin) || 0) < REPLACE_INTERVAL) return false;
   replacedAt.set(origin, Date.now());
-  await browser.tabs.create({ url, active: false, windowId: tab.windowId, index: tab.index + 1 }).catch(() => {});
+  const created = await browser.tabs.create({ url, active: false, windowId: tab.windowId, index: tab.index + 1 }).catch(() => {});
+  if (created?.id != null) await noteManagedReplaced(created.id, tabId);
   await browser.tabs.remove(tabId).catch(() => {});
   return true;
 }
@@ -281,6 +300,7 @@ export async function replaceManagedTab(tabId) {
   // The configured URL, not the hung document's own state, opens the new one.
   const target = managed.tabs.find(item => originOf(item) === origin) || url;
   const created = await browser.tabs.create({ url: target, active: true, windowId: tab.windowId, index: tab.index + 1 });
+  if (created?.id != null) await noteManagedReplaced(created.id, tabId);
   await browser.tabs.remove(tabId).catch(() => {});
   return { tab: created };
 }
